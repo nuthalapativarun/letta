@@ -1792,6 +1792,20 @@ async def test_update_default_requires_approval(server: SyncServer, bash_tool, d
     assert updated_tool.default_requires_approval == True
 
 
+@pytest.mark.asyncio
+async def test_update_does_not_reset_parallel_execution(server: SyncServer, bash_tool, default_user):
+    """Regression test: ToolUpdate with enable_parallel_execution omitted must not overwrite an existing True value."""
+    # Enable parallel execution
+    await server.tool_manager.update_tool_by_id_async(bash_tool.id, ToolUpdate(enable_parallel_execution=True), actor=default_user)
+    updated = await server.tool_manager.get_tool_by_id_async(bash_tool.id, actor=default_user)
+    assert updated.enable_parallel_execution is True
+
+    # Update only the description — enable_parallel_execution intentionally omitted
+    await server.tool_manager.update_tool_by_id_async(bash_tool.id, ToolUpdate(description="new desc"), actor=default_user)
+    updated = await server.tool_manager.get_tool_by_id_async(bash_tool.id, actor=default_user)
+    assert updated.enable_parallel_execution is True, "ToolUpdate with enable_parallel_execution omitted silently reset it to False"
+
+
 # ======================================================================================================================
 # ToolManager Schema tests
 # ======================================================================================================================
