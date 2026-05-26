@@ -1,4 +1,4 @@
-from typing import Optional, Union
+from typing import List, Optional, Union
 
 from fastapi import APIRouter, Body, Depends
 from fastapi.responses import StreamingResponse
@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field
 from letta.errors import LettaInvalidArgumentError
 from letta.log import get_logger
 from letta.schemas.enums import MessageRole
+from letta.schemas.letta_message_content import Base64Image, ImageContent, TextContent, UrlImage
 from letta.schemas.letta_request import LettaStreamingRequest
 from letta.schemas.message import MessageCreate
 from letta.server.rest_api.dependencies import HeaderParams, get_headers, get_letta_server
@@ -18,6 +19,40 @@ from letta.services.streaming_service import StreamingService
 logger = get_logger(__name__)
 
 router = APIRouter(tags=["chat"])
+
+
+def _translate_openai_content(content: Union[str, List[dict]]) -> Union[str, List]:
+    """Translate OpenAI content blocks to Letta's native content format.
+
+    Converts ``{"type": "image_url", "image_url": {"url": "data:..."}}`` blocks
+    to ``ImageContent`` objects so the agent can process multimodal messages sent
+    by OpenAI-compatible clients (Open WebUI, LiteLLM, etc.).
+    """
+    if isinstance(content, str):
+        return content
+
+    translated: List[Union[TextContent, ImageContent]] = []
+    for block in content:
+        block_type = block.get("type")
+        if block_type == "text":
+            translated.append(TextContent(text=block.get("text", "")))
+        elif block_type == "image_url":
+            image_url_obj = block.get("image_url", {})
+            url = image_url_obj.get("url", "") if isinstance(image_url_obj, dict) else str(image_url_obj)
+            if url.startswith("data:"):
+                # data:<media_type>;base64,<data>
+                try:
+                    header, data = url.split(",", 1)
+                    media_type = header.split(":")[1].split(";")[0]
+                except (ValueError, IndexError):
+                    media_type = "image/jpeg"
+                    data = url
+                translated.append(ImageContent(source=Base64Image(media_type=media_type, data=data)))
+            else:
+                translated.append(ImageContent(source=UrlImage(url=url)))
+        else:
+            logger.warning(f"Unsupported content block type '{block_type}' in OpenAI-compatible request; skipping.")
+    return translated
 
 
 class ChatCompletionRequest(BaseModel):
@@ -92,7 +127,7 @@ async def _handle_chat_completion(
     letta_messages = [
         MessageCreate(
             role=MessageRole.user,
-            content=last_user_message.get("content", ""),
+            content=_translate_openai_content(last_user_message.get("content", "")),
         )
     ]
 
