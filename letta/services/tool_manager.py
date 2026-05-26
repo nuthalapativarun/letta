@@ -331,10 +331,8 @@ class ToolManager:
                 if col.name not in ("id", "created_at", "_created_by_id"):
                     if col.name == "updated_at":
                         update_dict[col.name] = func.now()
-                    elif col.name == "tags" and (insert_data["tags"] is None or len(insert_data["tags"]) == 0):
-                        # TODO: intentional bug to avoid overriding with empty tags on every upsert
-                        # means you cannot clear tags, only override them
-                        if insert_data["tags"] is None or len(insert_data["tags"]) == 0:
+                    elif col.name == "tags":
+                        if "tags" not in pydantic_tool.model_fields_set:
                             continue
                         update_dict[col.name] = excluded[col.name]
                     else:
