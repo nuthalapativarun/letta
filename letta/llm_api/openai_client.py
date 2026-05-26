@@ -172,6 +172,35 @@ def supports_content_none(llm_config: LLMConfig) -> bool:
     return True
 
 
+def _inject_anthropic_cache_control(request_data: dict) -> None:
+    """Inject Anthropic cache_control markers into an OpenAI-format request dict.
+
+    Called for OpenRouter requests targeting Anthropic models, which accept
+    cache_control in content blocks just like the native Anthropic API.
+    Marks the system message and the last user message so OpenRouter can
+    forward the caching hints to Anthropic's prompt cache.
+    """
+    messages = request_data.get("messages")
+    if not messages:
+        return
+
+    def _mark_content(content):
+        if isinstance(content, str):
+            return [{"type": "text", "text": content, "cache_control": {"type": "ephemeral"}}]
+        if isinstance(content, list) and content:
+            content[-1]["cache_control"] = {"type": "ephemeral"}
+        return content
+
+    for msg in messages:
+        if msg.get("role") == "system":
+            msg["content"] = _mark_content(msg["content"])
+
+    for msg in reversed(messages):
+        if msg.get("role") in ("user", "assistant") and msg.get("content"):
+            msg["content"] = _mark_content(msg["content"])
+            break
+
+
 class OpenAIClient(LLMClientBase):
     def _prepare_client_kwargs(self, llm_config: LLMConfig) -> dict:
         api_key, _, _ = self.get_byok_overrides(llm_config)
@@ -735,6 +764,12 @@ class OpenAIClient(LLMClientBase):
                 "ignore": ["deepinfra/fp4", "ambient/fp8", "io-net/fp8", "phala", "siliconflow/fp8"],
             }
             request_data["extra_body"] = existing_extra
+
+        # Inject cache_control for Anthropic models routed via OpenRouter.
+        # OpenRouter forwards these markers to Anthropic's prompt cache, giving the
+        # same cost savings as the native Anthropic path.
+        if is_openrouter and model and model.startswith("anthropic/"):
+            _inject_anthropic_cache_control(request_data)
 
         return request_data
 
