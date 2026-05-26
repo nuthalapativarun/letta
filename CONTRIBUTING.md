@@ -55,6 +55,7 @@ CREATE DATABASE letta OWNER letta;
 
 -- 4. Enable the pgvector extension for vector embeddings
 CREATE EXTENSION IF NOT EXISTS vector;
+```
 
 Setup the environment variable to tell letta code to contact PostgreSQL database:
 ```shell
@@ -71,7 +72,6 @@ cd letta
 eval $(uv env activate)
 uv sync --all-extras
 ```
-``` 
 After this you need to prep the database with initial content. You can use alembic upgrade to populate the initial
 contents from template test data.
 ```shell
